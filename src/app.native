@@ -1,0 +1,243 @@
+<column gap="0" grow="1" background="background">
+  <!-- Top toolbar -->
+  <row gap="6" padding="8" cross="center" background="surface_subtle">
+    <button size="sm" icon="chevron-left" on-press="go_back" label="Back"></button>
+    <button size="sm" icon="chevron-right" on-press="go_forward" label="Forward"></button>
+    <button size="sm" icon="arrow-up" on-press="navigate_up" label="Up"></button>
+    <separator />
+    <button size="sm" variant="ghost" icon="folder" on-press="navigate_home">Home</button>
+    <button size="sm" variant="ghost" on-press="navigate_root">Root</button>
+    <button size="sm" variant="ghost" icon="refresh-cw" on-press="refresh" label="Refresh"></button>
+    <spacer grow="1" />
+    <button size="sm" variant="outline" icon="plus" on-press="create_folder">New Folder</button>
+    <button size="sm" variant="outline" icon="plus" on-press="create_file">New File</button>
+    <separator />
+    <toggle-group label="View">
+      <toggle-button size="sm" selected="{viewMode == 'list'}" on-toggle="set_view_list">List</toggle-button>
+      <toggle-button size="sm" selected="{viewMode == 'grid'}" on-toggle="set_view_grid">Grid</toggle-button>
+    </toggle-group>
+  </row>
+
+  <!-- Path bar + search -->
+  <row gap="8" padding="8" cross="center" background="surface">
+    <text-field text="{pathInputText}" placeholder="/" on-input="path_edit" on-submit="path_submit" grow="1"></text-field>
+    <search-field text="{searchInputText}" placeholder="Filter…" on-input="search_edit" width="220"></search-field>
+    <checkbox checked="{showHidden}" on-toggle="toggle_hidden">Hidden</checkbox>
+  </row>
+
+  <!-- Breadcrumbs -->
+  <row gap="2" padding="6" cross="center" background="surface">
+    <for each="breadcrumbs" as="crumb">
+      <button size="sm" variant="ghost" on-press="breadcrumb_navigate:{crumb.index}">{crumb.name}</button>
+      <text foreground="text_muted">/</text>
+    </for>
+  </row>
+  <separator />
+
+  <!-- Main content -->
+  <split value="{sidebarSplit}" on-resize="sidebar_resized" grow="1">
+    <!-- Sidebar -->
+    <column gap="0" min-width="160" background="surface_subtle">
+      <scroll grow="1">
+        <column gap="6" padding="8">
+          <text foreground="text_muted" size="sm">Quick Access</text>
+          <list-item icon="folder" label="Home" on-press="navigate_home"><text>Home</text></list-item>
+          <list-item icon="folder-open" label="Root" on-press="navigate_root"><text>Root ( / )</text></list-item>
+          <list-item icon="folder" label="Documents" on-press="navigate:{homePath}"><text>Documents</text></list-item>
+          <separator />
+          <text foreground="text_muted" size="sm">Actions</text>
+          <list-item icon="plus" label="New folder" on-press="create_folder"><text>New Folder</text></list-item>
+          <list-item icon="plus" label="New file" on-press="create_file"><text>New File</text></list-item>
+          <list-item icon="edit" label="Rename" on-press="rename_start"><text>Rename</text></list-item>
+          <list-item icon="trash" label="Delete" on-press="delete_start"><text>Delete</text></list-item>
+          <separator />
+          <text foreground="text_muted" size="sm">Sort</text>
+          <list-item icon="panel-left" label="Sort name" on-press="sort_by_name"><text>Sort by Name</text></list-item>
+          <list-item icon="panel-left" label="Sort size" on-press="sort_by_size"><text>Sort by Size</text></list-item>
+          <list-item icon="panel-left" label="Sort modified" on-press="sort_by_modified"><text>Sort by Modified</text></list-item>
+        </column>
+      </scroll>
+      <separator />
+      <row gap="4" padding="8">
+        <button size="sm" grow="1" variant="ghost" icon="copy" on-press="copy_path">Copy Path</button>
+        <button size="sm" grow="1" variant="ghost" icon="external-link" on-press="reveal_path">Reveal</button>
+      </row>
+    </column>
+
+    <!-- Center + Details -->
+    <split value="{detailSplit}" on-resize="detail_resized">
+      <!-- Center file area -->
+      <column gap="0" grow="1" background="background">
+        <row gap="8" padding="6" cross="center" background="surface_subtle">
+          <text foreground="text_muted">{visibleCount} items</text>
+          <spacer grow="1" />
+          <text foreground="text_muted">{currentPath}</text>
+        </row>
+        <separator />
+        <if test="{loading}">
+          <row gap="8" padding="16" main="center" cross="center">
+            <spinner />
+            <text foreground="text_muted">Loading…</text>
+          </row>
+        </if>
+        <else>
+          <if test="{visibleCount == 0}">
+            <column gap="8" padding="24" main="center" cross="center" grow="1">
+              <icon name="folder" width="48" height="48" foreground="text_muted" />
+              <text foreground="text_muted">No items</text>
+              <text foreground="text_muted">Folder is empty or filter has no matches.</text>
+            </column>
+          </if>
+          <else>
+            <if test="{viewMode == 'list'}">
+              <scroll grow="1">
+                <column gap="0">
+                  <row gap="8" padding="6" background="surface_subtle" cross="center">
+                    <text grow="1" foreground="text_muted">Name</text>
+                    <text width="100" foreground="text_muted">Size</text>
+                    <text width="140" foreground="text_muted">Modified</text>
+                    <text width="80" foreground="text_muted">Type</text>
+                  </row>
+                  <separator />
+                  <for each="visibleEntries" key="name" as="e">
+                    <row gap="8" padding="6" cross="center" on-press="select:{e.name}" on-double-press="open_path:{e.path}">
+                      <icon name="folder" width="16" height="16" foreground="text_muted" />
+                      <text grow="1" overflow="ellipsis">{e.name}</text>
+                      <text width="100" foreground="text_muted">{e.size} B</text>
+                      <text width="140" foreground="text_muted">{e.mtimeMs}</text>
+                      <text width="80" foreground="text_muted">File</text>
+                      <context-menu>
+                        <menu-item on-press="select:{e.name}">Select</menu-item>
+                        <menu-item on-press="open_path:{e.path}">Open</menu-item>
+                        <separator />
+                        <menu-item on-press="copy_path">Copy Path</menu-item>
+                        <menu-item on-press="reveal_path">Reveal</menu-item>
+                      </context-menu>
+                    </row>
+                    <separator />
+                  </for>
+                </column>
+              </scroll>
+            </if>
+            <else>
+              <scroll grow="1">
+                <grid columns="4" gap="8" padding="8">
+                  <for each="visibleEntries" key="name" as="e">
+                    <card padding="8">
+                      <column gap="4" cross="center">
+                        <icon name="folder" width="32" height="32" foreground="text_muted" />
+                        <text wrap="true" text-alignment="center">{e.name}</text>
+                        <row gap="4" main="center">
+                          <button size="sm" variant="ghost" on-press="select:{e.name}">Select</button>
+                          <button size="sm" variant="ghost" on-press="open_path:{e.path}">Open</button>
+                        </row>
+                      </column>
+                    </card>
+                  </for>
+                </grid>
+              </scroll>
+            </else>
+          </else>
+        </else>
+        <if test="{errorVisible}">
+          <alert text="Error">
+            <text>{errorMsg}</text>
+          </alert>
+        </if>
+      </column>
+
+      <!-- Details pane -->
+      <column gap="8" padding="12" background="surface" min-width="220">
+        <text>Details</text>
+        <separator />
+        <if test="{not hasSelection}">
+          <column gap="8" padding="8" cross="center">
+            <icon name="file-text" width="32" height="32" foreground="text_muted" />
+            <text foreground="text_muted">No selection</text>
+            <text foreground="text_muted">Click a file to see details.</text>
+          </column>
+        </if>
+        <else>
+          <column gap="4">
+            <text wrap="true">{selectedName}</text>
+            <text foreground="text_muted">{selectedDetail}</text>
+            <separator />
+            <text>Path</text>
+            <text wrap="true" foreground="text_muted">{selectedPath}</text>
+          </column>
+          <separator />
+          <text>Preview</text>
+          <scroll grow="1">
+            <column gap="4" padding="4" background="background" radius="md">
+              <text wrap="true">{previewContent}</text>
+            </column>
+          </scroll>
+          <if test="{previewTruncated}">
+            <text foreground="text_muted">Preview truncated.</text>
+          </if>
+        </else>
+        <spacer grow="1" />
+        <row gap="4">
+          <button size="sm" variant="outline" grow="1" icon="copy" on-press="copy_path">Copy</button>
+          <button size="sm" variant="outline" grow="1" icon="external-link" on-press="reveal_path">Reveal</button>
+        </row>
+        <row gap="4">
+          <button size="sm" variant="ghost" grow="1" icon="edit" on-press="rename_start">Rename</button>
+          <button size="sm" variant="ghost" grow="1" icon="trash" on-press="delete_start">Delete</button>
+        </row>
+      </column>
+    </split>
+  </split>
+
+  <status-bar>{visibleCount} items • {currentPath}</status-bar>
+
+  <!-- Dialogs -->
+  <if test="{dialog == 'new_folder'}">
+    <dialog text="New Folder">
+      <column gap="8" padding="16" width="400">
+        <text>Enter folder name:</text>
+        <text-field text="{dialogInputText}" placeholder="my-folder" on-input="dialog_edit" autofocus="true"></text-field>
+        <row gap="8" main="end">
+          <button variant="ghost" on-press="dialog_cancel">Cancel</button>
+          <button variant="primary" on-press="dialog_confirm">Create</button>
+        </row>
+      </column>
+    </dialog>
+  </if>
+  <if test="{dialog == 'new_file'}">
+    <dialog text="New File">
+      <column gap="8" padding="16" width="400">
+        <text>Enter file name:</text>
+        <text-field text="{dialogInputText}" placeholder="notes.txt" on-input="dialog_edit" autofocus="true"></text-field>
+        <row gap="8" main="end">
+          <button variant="ghost" on-press="dialog_cancel">Cancel</button>
+          <button variant="primary" on-press="dialog_confirm">Create</button>
+        </row>
+      </column>
+    </dialog>
+  </if>
+  <if test="{dialog == 'rename'}">
+    <dialog text="Rename">
+      <column gap="8" padding="16" width="400">
+        <text>Rename "{selectedName}" to:</text>
+        <text-field text="{dialogInputText}" placeholder="new-name" on-input="dialog_edit" autofocus="true"></text-field>
+        <row gap="8" main="end">
+          <button variant="ghost" on-press="dialog_cancel">Cancel</button>
+          <button variant="primary" on-press="dialog_confirm">Rename</button>
+        </row>
+      </column>
+    </dialog>
+  </if>
+  <if test="{dialog == 'delete'}">
+    <dialog text="Delete">
+      <column gap="8" padding="16" width="400">
+        <text>Delete "{selectedName}"?</text>
+        <text foreground="text_muted">This cannot be undone. Folders are deleted recursively.</text>
+        <row gap="8" main="end">
+          <button variant="ghost" on-press="dialog_cancel">Cancel</button>
+          <button variant="destructive" on-press="dialog_confirm">Delete</button>
+        </row>
+      </column>
+    </dialog>
+  </if>
+</column>
