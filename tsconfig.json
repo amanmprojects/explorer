@@ -3,13 +3,17 @@
   // so editor diagnostics match `native check` reality. @native-sdk/core
   // resolves from node_modules: the native CLI materializes the SDK's
   // copy there (and keeps it fresh) until the package is on npm.
+  // "node" is loaded for the services tier (src/services/*.ts), which runs
+  // on real Node and uses node:fs/path/os, Buffer and Text{En,De}coder —
+  // APIs the scriptc static tier provides its own declarations for, but
+  // which stock tsc can only see through @types/node.
   "compilerOptions": {
     "strict": true,
     "target": "esnext",
     "module": "esnext",
     "moduleResolution": "bundler",
     "lib": ["esnext"],
-    "types": [],
+    "types": ["node"],
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
     "exactOptionalPropertyTypes": true,

@@ -511,9 +511,12 @@ export function initialModel(): Model | [Model, Cmd<Msg>] {
     sidebarSplit: 0.22,
     detailSplit: 0.72,
   };
+  // Distinct wire keys per request site: the runtime misroutes a keyed
+  // effect that replaces a live same-key request (SC4013-class skew), so
+  // no two in-flight requests may share a key.
   return [model, Cmd.batch([
-    fsGetHome({ key: "get-home", ok: "got_home", err: "got_home_err" }),
-    fsListDir({ path: startPath, showHidden: false }, { key: "list-dir", ok: "list_ok", err: "list_err" }),
+    fsGetHome({ key: "boot-home", ok: "got_home", err: "got_home_err" }),
+    fsListDir({ path: startPath, showHidden: false }, { key: "boot-list", ok: "list_ok", err: "list_err" }),
   ])];
 }
 
@@ -533,30 +536,41 @@ function pushHistory(model: Model, newPath: Uint8Array): { history: readonly His
   return { history: next, index: safeIdx };
 }
 
+
 // Update
+//
+// WORKAROUND (scriptc 0.0.33): every arm returns the tuple form
+// [model, Cmd.batch([])] instead of a bare model. The compiled core's
+// runtime fails to convert bare-Model returns through the declared
+// `Model | [Model, Cmd<Msg>]` union — the first dispatch aborts with
+// "Uncaught TypeError: … value is not representable in the target
+// union" (SC4013). Under `dev --core` (real JS) bare returns work; only
+// the AOT-compiled runtime is affected. Same class of bug: a keyed
+// effect that replaces a live same-key request gets misrouted, so
+// request keys are distinct per call site (see initialModel).
 export function update(model: Model, msg: Msg): Model | [Model, Cmd<Msg>] {
   switch (msg.kind) {
     case "path_edit": {
       const next = inputApply(model.pathEdit, msg.edit, MAX_PATH);
-      return { ...model, pathEdit: next };
+      return [{ ...model, pathEdit: next }, Cmd.batch([])];
     }
     case "search_edit": {
       const next = inputApply(model.searchEdit, msg.edit, MAX_SEARCH);
-      return { ...model, searchEdit: next };
+      return [{ ...model, searchEdit: next }, Cmd.batch([])];
     }
     case "dialog_edit": {
       const next = inputApply(model.dialogEdit, msg.edit, MAX_DIALOG);
-      return { ...model, dialogEdit: next };
+      return [{ ...model, dialogEdit: next }, Cmd.batch([])];
     }
     case "path_submit": {
       const raw = model.pathEdit.bytes;
-      if (raw.length === 0) return model;
+      if (raw.length === 0) return [model, Cmd.batch([])];
       // trim
       const trimmed = trimBytes(raw);
-      if (trimmed.length === 0) return model;
+      if (trimmed.length === 0) return [model, Cmd.batch([])];
       // simple validation: must start with /
       if (trimmed[0] !== 47) {
-        return { ...model, errorMsg: utf8Bytes("Path must be absolute (start with /)") };
+        return [{ ...model, errorMsg: utf8Bytes("Path must be absolute (start with /)") }, Cmd.batch([])];
       }
       const hist = pushHistory(model, trimmed);
       return [
@@ -574,7 +588,7 @@ export function update(model: Model, msg: Msg): Model | [Model, Cmd<Msg>] {
       ];
     }
     case "go_back": {
-      if (model.historyIndex <= 0) return model;
+      if (model.historyIndex <= 0) return [model, Cmd.batch([])];
       const idx = model.historyIndex > 0 ? model.historyIndex - 1 : 0;
       const target = model.history[idx].path;
       return [
@@ -591,7 +605,7 @@ export function update(model: Model, msg: Msg): Model | [Model, Cmd<Msg>] {
       ];
     }
     case "go_forward": {
-      if (model.historyIndex >= model.history.length - 1) return model;
+      if (model.historyIndex >= model.history.length - 1) return [model, Cmd.batch([])];
       const idx = model.historyIndex < 9007199254740991 ? model.historyIndex + 1 : 9007199254740991;
       const target = model.history[idx].path;
       return [
@@ -609,7 +623,7 @@ export function update(model: Model, msg: Msg): Model | [Model, Cmd<Msg>] {
     }
     case "navigate_up": {
       const parent = parentPath(model.currentPath);
-      if (bytesEqual(parent, model.currentPath)) return model;
+      if (bytesEqual(parent, model.currentPath)) return [model, Cmd.batch([])];
       const hist = pushHistory(model, parent);
       return [
         {
@@ -664,7 +678,7 @@ export function update(model: Model, msg: Msg): Model | [Model, Cmd<Msg>] {
     }
     case "navigate": {
       const target = msg.path;
-      if (bytesEqual(target, model.currentPath)) return model;
+      if (bytesEqual(target, model.currentPath)) return [model, Cmd.batch([])];
       const hist = pushHistory(model, target);
       return [
         {
@@ -690,8 +704,8 @@ export function update(model: Model, msg: Msg): Model | [Model, Cmd<Msg>] {
           break;
         }
       }
-      if (target === null) return model;
-      if (bytesEqual(target, model.currentPath)) return model;
+      if (target === null) return [model, Cmd.batch([])];
+      if (bytesEqual(target, model.currentPath)) return [model, Cmd.batch([])];
       const hist = pushHistory(model, target);
       return [
         {
@@ -718,7 +732,7 @@ export function update(model: Model, msg: Msg): Model | [Model, Cmd<Msg>] {
           fsReadPreview({ path: found.path, maxBytes: MAX_PREVIEW }, { key: "preview", ok: "preview_ok", err: "preview_err" }),
         ];
       }
-      return { ...model, selectedName: nextSel, previewContent: found !== undefined && found.isDirectory ? utf8Bytes("Folder — double-click to open.") : utf8Bytes("Select a file to preview."), previewTruncated: false };
+      return [{ ...model, selectedName: nextSel, previewContent: found !== undefined && found.isDirectory ? utf8Bytes("Folder — double-click to open.") : utf8Bytes("Select a file to preview."), previewTruncated: false }, Cmd.batch([])];
     }
     case "open_path": {
       const p = msg.path;
@@ -748,57 +762,57 @@ export function update(model: Model, msg: Msg): Model | [Model, Cmd<Msg>] {
           fsReadPreview({ path: p, maxBytes: MAX_PREVIEW }, { key: "preview", ok: "preview_ok", err: "preview_err" }),
         ];
       }
-      return model;
+      return [model, Cmd.batch([])];
     }
     case "toggle_hidden": {
       const nextShow = !model.showHidden;
       return [{ ...model, showHidden: nextShow, loading: true }, fsListDir({ path: model.currentPath, showHidden: nextShow }, { key: "list-dir", ok: "list_ok", err: "list_err" })];
     }
     case "sort_by_name": {
-      if (model.sortBy === "name" && model.sortOrder === "asc") return { ...model, sortOrder: "desc" as SortOrder };
-      if (model.sortBy === "name") return { ...model, sortOrder: "asc" as SortOrder };
-      return { ...model, sortBy: "name" as SortBy, sortOrder: "asc" as SortOrder };
+      if (model.sortBy === "name" && model.sortOrder === "asc") return [{ ...model, sortOrder: "desc" as SortOrder }, Cmd.batch([])];
+      if (model.sortBy === "name") return [{ ...model, sortOrder: "asc" as SortOrder }, Cmd.batch([])];
+      return [{ ...model, sortBy: "name" as SortBy, sortOrder: "asc" as SortOrder }, Cmd.batch([])];
     }
     case "sort_by_size": {
-      if (model.sortBy === "size" && model.sortOrder === "asc") return { ...model, sortOrder: "desc" as SortOrder };
-      if (model.sortBy === "size") return { ...model, sortOrder: "asc" as SortOrder };
-      return { ...model, sortBy: "size" as SortBy, sortOrder: "asc" as SortOrder };
+      if (model.sortBy === "size" && model.sortOrder === "asc") return [{ ...model, sortOrder: "desc" as SortOrder }, Cmd.batch([])];
+      if (model.sortBy === "size") return [{ ...model, sortOrder: "asc" as SortOrder }, Cmd.batch([])];
+      return [{ ...model, sortBy: "size" as SortBy, sortOrder: "asc" as SortOrder }, Cmd.batch([])];
     }
     case "sort_by_modified": {
-      if (model.sortBy === "modified" && model.sortOrder === "asc") return { ...model, sortOrder: "desc" as SortOrder };
-      if (model.sortBy === "modified") return { ...model, sortOrder: "asc" as SortOrder };
-      return { ...model, sortBy: "modified" as SortBy, sortOrder: "asc" as SortOrder };
+      if (model.sortBy === "modified" && model.sortOrder === "asc") return [{ ...model, sortOrder: "desc" as SortOrder }, Cmd.batch([])];
+      if (model.sortBy === "modified") return [{ ...model, sortOrder: "asc" as SortOrder }, Cmd.batch([])];
+      return [{ ...model, sortBy: "modified" as SortBy, sortOrder: "asc" as SortOrder }, Cmd.batch([])];
     }
     case "sort_by_type": {
-      if (model.sortBy === "filetype" && model.sortOrder === "asc") return { ...model, sortOrder: "desc" as SortOrder };
-      if (model.sortBy === "filetype") return { ...model, sortOrder: "asc" as SortOrder };
-      return { ...model, sortBy: "filetype" as SortBy, sortOrder: "asc" as SortOrder };
+      if (model.sortBy === "filetype" && model.sortOrder === "asc") return [{ ...model, sortOrder: "desc" as SortOrder }, Cmd.batch([])];
+      if (model.sortBy === "filetype") return [{ ...model, sortOrder: "asc" as SortOrder }, Cmd.batch([])];
+      return [{ ...model, sortBy: "filetype" as SortBy, sortOrder: "asc" as SortOrder }, Cmd.batch([])];
     }
     case "toggle_sort_order": {
-      return { ...model, sortOrder: model.sortOrder === "asc" ? ("desc" as SortOrder) : ("asc" as SortOrder) };
+      return [{ ...model, sortOrder: model.sortOrder === "asc" ? ("desc" as SortOrder) : ("asc" as SortOrder) }, Cmd.batch([])];
     }
     case "set_view_list": {
-      return { ...model, viewMode: "list" as ViewMode };
+      return [{ ...model, viewMode: "list" as ViewMode }, Cmd.batch([])];
     }
     case "set_view_grid": {
-      return { ...model, viewMode: "grid" as ViewMode };
+      return [{ ...model, viewMode: "grid" as ViewMode }, Cmd.batch([])];
     }
     case "create_folder": {
-      return { ...model, dialog: "new_folder" as DialogKind, dialogEdit: inputInit(), errorMsg: new Uint8Array(0) };
+      return [{ ...model, dialog: "new_folder" as DialogKind, dialogEdit: inputInit(), errorMsg: new Uint8Array(0) }, Cmd.batch([])];
     }
     case "create_file": {
-      return { ...model, dialog: "new_file" as DialogKind, dialogEdit: inputInit(), errorMsg: new Uint8Array(0) };
+      return [{ ...model, dialog: "new_file" as DialogKind, dialogEdit: inputInit(), errorMsg: new Uint8Array(0) }, Cmd.batch([])];
     }
     case "rename_start": {
-      if (model.selectedName.length === 0) return { ...model, errorMsg: utf8Bytes("Select a file to rename") };
-      return { ...model, dialog: "rename" as DialogKind, dialogEdit: inputFromBytes(model.selectedName), errorMsg: new Uint8Array(0) };
+      if (model.selectedName.length === 0) return [{ ...model, errorMsg: utf8Bytes("Select a file to rename") }, Cmd.batch([])];
+      return [{ ...model, dialog: "rename" as DialogKind, dialogEdit: inputFromBytes(model.selectedName), errorMsg: new Uint8Array(0) }, Cmd.batch([])];
     }
     case "delete_start": {
-      if (model.selectedName.length === 0) return { ...model, errorMsg: utf8Bytes("Select a file to delete") };
-      return { ...model, dialog: "delete" as DialogKind, errorMsg: new Uint8Array(0) };
+      if (model.selectedName.length === 0) return [{ ...model, errorMsg: utf8Bytes("Select a file to delete") }, Cmd.batch([])];
+      return [{ ...model, dialog: "delete" as DialogKind, errorMsg: new Uint8Array(0) }, Cmd.batch([])];
     }
     case "dialog_cancel": {
-      return { ...model, dialog: "none" as DialogKind, dialogEdit: inputInit() };
+      return [{ ...model, dialog: "none" as DialogKind, dialogEdit: inputInit() }, Cmd.batch([])];
     }
     case "dialog_confirm": {
       if (model.dialog === "delete") {
@@ -812,7 +826,7 @@ export function update(model: Model, msg: Msg): Model | [Model, Cmd<Msg>] {
         ];
       }
       const name = trimBytes(model.dialogEdit.bytes);
-      if (name.length === 0) return { ...model, errorMsg: utf8Bytes("Name cannot be empty") };
+      if (name.length === 0) return [{ ...model, errorMsg: utf8Bytes("Name cannot be empty") }, Cmd.batch([])];
       if (model.dialog === "new_folder") {
         return [
           { ...model, dialog: "none" as DialogKind, loading: true },
@@ -826,13 +840,13 @@ export function update(model: Model, msg: Msg): Model | [Model, Cmd<Msg>] {
         ];
       }
       if (model.dialog === "rename") {
-        if (model.selectedName.length === 0) return model;
+        if (model.selectedName.length === 0) return [model, Cmd.batch([])];
         return [
           { ...model, dialog: "none" as DialogKind, loading: true },
           fsRenamePath({ parent: model.currentPath, oldName: model.selectedName, newName: name }, { key: "op", ok: "op_ok", err: "op_err" }),
         ];
       }
-      return model;
+      return [model, Cmd.batch([])];
     }
     case "copy_path": {
       let targetPath: Uint8Array = model.currentPath;
@@ -853,25 +867,25 @@ export function update(model: Model, msg: Msg): Model | [Model, Cmd<Msg>] {
     case "sidebar_resized": {
       const v = msg.fraction;
       const clamped = v < 0.15 ? 0.15 : v > 0.4 ? 0.4 : v;
-      return { ...model, sidebarSplit: clamped };
+      return [{ ...model, sidebarSplit: clamped }, Cmd.batch([])];
     }
     case "detail_resized": {
       const v = msg.fraction;
       const clamped = v < 0.5 ? 0.5 : v > 0.85 ? 0.85 : v;
-      return { ...model, detailSplit: clamped };
+      return [{ ...model, detailSplit: clamped }, Cmd.batch([])];
     }
     case "list_ok": {
-      return {
+      return [{
         ...model,
         entries: msg.result.entries,
         loading: false,
         errorMsg: new Uint8Array(0),
         // keep selection if still exists
         selectedName: model.selectedName.length > 0 && msg.result.entries.find((e) => bytesEqual(e.name, model.selectedName)) !== undefined ? model.selectedName : new Uint8Array(0),
-      };
+      }, Cmd.batch([])];
     }
     case "list_err": {
-      return { ...model, loading: false, errorMsg: msg.reason, entries: [] };
+      return [{ ...model, loading: false, errorMsg: msg.reason, entries: [] as FileEntry[] }, Cmd.batch([])];
     }
     case "got_home": {
       const hp = msg.result.path;
@@ -880,28 +894,28 @@ export function update(model: Model, msg: Msg): Model | [Model, Cmd<Msg>] {
         const hist = pushHistory({ ...model, homePath: hp }, hp);
         return [
           { ...model, homePath: hp, currentPath: hp, pathEdit: inputFromBytes(hp), history: hist.history, historyIndex: hist.index >= 0 ? (hist.index <= 9007199254740991 ? Math.trunc(hist.index) : 9007199254740991) : 0, loading: true },
-          fsListDir({ path: hp, showHidden: model.showHidden }, { key: "list-dir", ok: "list_ok", err: "list_err" }),
+          fsListDir({ path: hp, showHidden: model.showHidden }, { key: "list-home", ok: "list_ok", err: "list_err" }),
         ];
       }
-      return { ...model, homePath: hp };
+      return [{ ...model, homePath: hp }, Cmd.batch([])];
     }
     case "got_home_err": {
-      return model;
+      return [model, Cmd.batch([])];
     }
     case "op_ok": {
       if (!msg.result.ok) {
-        return { ...model, loading: false, errorMsg: msg.result.reason };
+        return [{ ...model, loading: false, errorMsg: msg.result.reason }, Cmd.batch([])];
       }
       return [{ ...model, loading: true, errorMsg: new Uint8Array(0) }, fsListDir({ path: model.currentPath, showHidden: model.showHidden }, { key: "list-dir", ok: "list_ok", err: "list_err" })];
     }
     case "op_err": {
-      return { ...model, loading: false, errorMsg: msg.reason };
+      return [{ ...model, loading: false, errorMsg: msg.reason }, Cmd.batch([])];
     }
     case "preview_ok": {
-      return { ...model, previewContent: msg.result.content, previewTruncated: msg.result.truncated };
+      return [{ ...model, previewContent: msg.result.content, previewTruncated: msg.result.truncated }, Cmd.batch([])];
     }
     case "preview_err": {
-      return { ...model, previewContent: utf8Bytes("Preview failed."), previewTruncated: false, errorMsg: msg.reason };
+      return [{ ...model, previewContent: utf8Bytes("Preview failed."), previewTruncated: false, errorMsg: msg.reason }, Cmd.batch([])];
     }
   }
 }

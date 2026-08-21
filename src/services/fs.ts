@@ -208,7 +208,10 @@ export function readPreview(req: ReadPreviewRequest): ReadPreviewResult {
     // Only preview text-like files up to limit
     const fd = fs.openSync(p, "r");
     try {
-      const buf = Buffer.alloc(capped);
+      // Plain Uint8Array, not Buffer: the app-core subset augments
+      // Uint8Array with byte-wise methods, which makes Buffer's own
+      // includes/indexOf overloads incompatible with readSync's view param.
+      const buf = new Uint8Array(capped);
       const bytesRead = fs.readSync(fd, buf, 0, capped, 0);
       const truncated = stat.size > bytesRead;
       const content = buf.subarray(0, bytesRead);
